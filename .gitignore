@@ -32,9 +32,9 @@ env/
 .huggingface/
 hf_token*
 
-# Model checkpoints & weights
-checkpoints/
-models/
+# Model checkpoints & weights (anchor top-level directories so src/inker/models/ is tracked)
+/checkpoints/
+/models/
 *.bin
 *.pt
 *.pth
