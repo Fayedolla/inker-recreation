@@ -155,21 +155,30 @@ class PCAConfidenceDetector:
             raise KeyError("None of the detector's fitted layers were present in hidden_states_by_layer.")
         return float(np.mean(layer_scores))
 
-    def scale_score(self, raw_history: Sequence[float]) -> float:
-        """Compute Eq. (2) m_tilde_i = scale([m_bar_0, ..., m_bar_i])[-1] in [0, 1]."""
+    def scale_score(self, raw_history: Sequence[float], mode: str = "sequence") -> float:
+        """Compute Eq. (2) m_tilde_i = scale([m_bar_0, ..., m_bar_i])[-1] in [0, 1].
+
+        In `sequence` mode (default, matching Eq. 2), min-max normalizes across the
+        generated sequence `[m_bar_0, ..., m_bar_i]` once at least 2 tokens exist
+        (preventing domain shift between short calibration statements and long QA prompts
+        from pinning all token confidences near 1.0). For the first token (len == 1) or
+        when `mode == "calibration"`, uses the calibration min/max bounds.
+        """
         if not raw_history:
             raise ValueError("raw_history must contain at least one score.")
         current = float(raw_history[-1])
+
+        if mode == "sequence" and len(raw_history) >= 2:
+            lo = float(min(raw_history))
+            hi = float(max(raw_history))
+            if hi > lo:
+                return float(max(0.0, min(1.0, (current - lo) / (hi - lo))))
 
         if self.calib_min is not None and self.calib_max is not None and self.calib_max > self.calib_min:
             scaled = (current - self.calib_min) / (self.calib_max - self.calib_min)
             return float(max(0.0, min(1.0, scaled)))
 
-        lo = float(min(raw_history))
-        hi = float(max(raw_history))
-        if hi <= lo:
-            return 0.5
-        return float(max(0.0, min(1.0, (current - lo) / (hi - lo))))
+        return 0.5
 
     def save(self, directory: str | Path) -> Path:
         """Persist fitted PCA directions and calibration bounds to disk."""

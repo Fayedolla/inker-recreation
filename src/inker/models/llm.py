@@ -181,7 +181,8 @@ class HuggingFaceCausalLM(BaseLLMBackend):
 
         past_key_values = None
         next_input_ids = input_ids
-        generated_text = ""
+        generated_ids: list[int] = []
+        prev_decoded = ""
 
         with torch.no_grad():
             for step in range(max_new_tokens):
@@ -198,7 +199,17 @@ class HuggingFaceCausalLM(BaseLLMBackend):
                 log_probs = torch.log_softmax(logits.float(), dim=-1)
                 next_token_id = int(torch.argmax(logits).item())
                 token_log_prob = float(log_probs[next_token_id].item())
-                token_text = self.tokenizer.decode([next_token_id], skip_special_tokens=False)
+
+                is_eos = next_token_id == self.tokenizer.eos_token_id
+                if is_eos:
+                    token_text = ""
+                else:
+                    # Incremental prefix decoding preserves SentencePiece/BPE leading spaces
+                    # (Mistral & LLaMA-2 strip leading spaces when decoding a single token ID).
+                    generated_ids.append(next_token_id)
+                    new_decoded = self.tokenizer.decode(generated_ids, skip_special_tokens=True)
+                    token_text = new_decoded[len(prev_decoded) :]
+                    prev_decoded = new_decoded
 
                 hidden_by_layer: dict[int, np.ndarray] = {}
                 for l in self._monitored_layers:
@@ -213,7 +224,6 @@ class HuggingFaceCausalLM(BaseLLMBackend):
                     gen_slice = last_layer_attn[prompt_len : prompt_len + step]
                     attn_over_gen = [float(x) for x in gen_slice.detach().float().cpu().tolist()]
 
-                is_eos = next_token_id == self.tokenizer.eos_token_id
                 yield TokenStep(
                     token_id=next_token_id,
                     token_text=token_text,
@@ -226,8 +236,7 @@ class HuggingFaceCausalLM(BaseLLMBackend):
                 if is_eos:
                     break
 
-                generated_text += token_text
-                if any(stop in generated_text for stop in stop_strings):
+                if any(stop in prev_decoded for stop in stop_strings):
                     break
 
                 next_input_ids = torch.tensor([[next_token_id]], device=device, dtype=torch.long)
