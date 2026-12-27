@@ -1,0 +1,69 @@
+# Configuration for Faithful Original INKER Reproduction (Experiment E1)
+# Reference: Zhou et al., Information Processing & Management, 63 (2026), 104534.
+
+experiment:
+  name: "original_inker_e1"
+  mode: "original_inker"
+  random_seed: 42
+  output_dir: "results/e1_original_inker"
+  drive_output_dir: "/content/drive/MyDrive/inker_plus/results/e1_original_inker"
+  resumable: true
+  checkpoint_every_n_examples: 10
+
+model:
+  # Paper models: meta-llama/Llama-2-7b-chat-hf, meta-llama/Llama-2-13b-chat-hf, mistralai/Mistral-7B-v0.1
+  name: "meta-llama/Llama-2-7b-chat-hf"
+  precision: "float16" # Options: float16, bfloat16, 4bit, 8bit (auto-adapted to Colab GPU)
+  device_map: "auto"
+  max_generation_tokens: 256
+  temperature: 0.0
+  do_sample: false
+  num_icl_examples: 6
+
+ie_krt:
+  # K(t_i) = (E - m_tilde_i) * s_i > theta (Eq. 1, p. 5)
+  retrieval_threshold: 0.5 # Optimal on 2WikiMultihopQA in Table 5 (p. 11); Table C.7 example uses 0.4
+  eva:
+    backbone: "google-t5/t5-large" # Table B.3 (p. 14)
+    max_seq_length: 384
+    doc_stride: 128
+    learning_rate: 3.0e-5
+    train_batch_size: 32
+    eval_batch_size: 100
+    weight_decay: 0.01
+    num_epochs: 15
+    checkpoint_path: null # Paper checkpoint not publicly released ("available on request")
+  confidence_detector:
+    method: "hidden_state_pca" # Eq. 2 (p. 5), Appendix B (p. 14), scikit-learn==1.4.2
+    layer_start: 10
+    layer_end: 25
+    n_components_per_layer: 1
+    calibration_samples: 1024 # From 27-topic GPT-4 CtrlA statements (Fig. A.1)
+    detector_checkpoint_path: null
+  semantic_contribution:
+    enabled: true # Stop-word filter s_i in {0, 1} following DRAGIN (Su et al., 2024)
+
+ie_kqf:
+  # q+ = concat(P, I) (Eq. 3, p. 6)
+  internal_extraction:
+    use_attention_weights: true
+    top_attention_ratio: 0.2 # Implementation assumption (not specified numerically in paper)
+    use_lexical_phrase_rules: true
+  external_extraction:
+    prompt_version: "paper_fig3_figd6_v1" # Exact Fig. 3 (p. 6) + Fig. D.6 (p. 19) template
+    prompt_template_path: null
+
+retrieval:
+  backend: "elasticsearch_bm25"
+  corpus: "en_wikipedia"
+  index_name: "wiki_en_bm25"
+  elasticsearch_url: "http://localhost:9200"
+  top_k: 3
+  max_retrieval_calls: 5
+
+dataset:
+  name: "2wikimultihopqa" # Options: 2wikimultihopqa, hotpotqa, nq, strategyqa
+  split: "validation"
+  num_examples: 500
+  smoke_test_examples: 10
+  cache_dir: "data/cache"

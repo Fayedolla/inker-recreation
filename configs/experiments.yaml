@@ -1,0 +1,84 @@
+# Experiment Matrix Configuration for INKER vs. INKER++ Evaluation
+# Defines E0-E6 controlled comparisons and ablation runs.
+
+global:
+  random_seed: 42
+  datasets:
+    - "2wikimultihopqa"
+    - "hotpotqa"
+    - "nq"
+    - "strategyqa"
+  eval_examples_per_dataset: 500
+  smoke_test_examples_per_dataset: 10
+  metrics:
+    - "exact_match"
+    - "f1"
+    - "accuracy"
+    - "retrieval_calls_per_question"
+    - "retrieval_frequency"
+    - "latency_seconds"
+    - "tokens_generated"
+
+experiments:
+  E0:
+    name: "Standard RAG Baseline"
+    description: "One-shot BM25 retrieval (top-k=3) prepended to the prompt."
+    base_config: "configs/original_inker.yaml"
+    overrides:
+      experiment.mode: "standard_rag"
+  E1:
+    name: "Faithful Original INKER"
+    description: "Original IE-KRT + IE-KQF + BM25 continual generation."
+    base_config: "configs/original_inker.yaml"
+    overrides:
+      experiment.mode: "original_inker"
+  E2:
+    name: "INKER + Improved Confidence"
+    description: "E1 + multi-signal calibrated confidence (hidden PCA + token prob + optional consistency)."
+    base_config: "configs/inker_plus.yaml"
+    overrides:
+      improvements.improved_confidence.enabled: true
+      improvements.adaptive_threshold.enabled: false
+      improvements.hybrid_retrieval.enabled: false
+      improvements.reasoning_state.enabled: false
+      improvements.evidence_verification.enabled: false
+  E3:
+    name: "E2 + Adaptive Threshold"
+    description: "E2 + dynamic threshold conditioned on complexity, uncertainty, and retrieval cost."
+    base_config: "configs/inker_plus.yaml"
+    overrides:
+      improvements.improved_confidence.enabled: true
+      improvements.adaptive_threshold.enabled: true
+      improvements.hybrid_retrieval.enabled: false
+      improvements.reasoning_state.enabled: false
+      improvements.evidence_verification.enabled: false
+  E4:
+    name: "E3 + Hybrid Retrieval"
+    description: "E3 + BM25 + dense vector retrieval with Reciprocal Rank Fusion."
+    base_config: "configs/inker_plus.yaml"
+    overrides:
+      improvements.improved_confidence.enabled: true
+      improvements.adaptive_threshold.enabled: true
+      improvements.hybrid_retrieval.enabled: true
+      improvements.reasoning_state.enabled: false
+      improvements.evidence_verification.enabled: false
+  E5:
+    name: "E4 + Multi-hop Reasoning State"
+    description: "E4 + explicit reasoning state tracking for query formulation."
+    base_config: "configs/inker_plus.yaml"
+    overrides:
+      improvements.improved_confidence.enabled: true
+      improvements.adaptive_threshold.enabled: true
+      improvements.hybrid_retrieval.enabled: true
+      improvements.reasoning_state.enabled: true
+      improvements.evidence_verification.enabled: false
+  E6:
+    name: "E5 + Evidence Verification (Full INKER++)"
+    description: "Full INKER++ stack with evidence support, relevance, and conflict verification."
+    base_config: "configs/inker_plus.yaml"
+    overrides:
+      improvements.improved_confidence.enabled: true
+      improvements.adaptive_threshold.enabled: true
+      improvements.hybrid_retrieval.enabled: true
+      improvements.reasoning_state.enabled: true
+      improvements.evidence_verification.enabled: true
