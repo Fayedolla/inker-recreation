@@ -2,6 +2,7 @@
 
 from inker.data.datasets import (
     QAExample,
+    build_corpus_from_examples,
     load_benchmark_dataset,
     load_sample_manifest,
     sample_examples,
@@ -17,6 +18,7 @@ from inker.data.prompts import (
 
 __all__ = [
     "QAExample",
+    "build_corpus_from_examples",
     "load_benchmark_dataset",
     "load_sample_manifest",
     "sample_examples",

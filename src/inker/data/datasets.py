@@ -89,25 +89,78 @@ def load_sample_manifest(manifest_path: str | Path) -> tuple[dict[str, Any], lis
     return meta, examples
 
 
+def _extract_wiki_context_docs(raw_context: Any, prefix: str) -> list[dict[str, str]]:
+    """Extract real Wikipedia paragraphs from HotpotQA / 2WikiMultihopQA context fields.
+
+    Handles both Hugging Face dict-of-lists (`{"title": [...], "sentences": [[...], ...]}`)
+    and list-of-pairs (`[[title, [sent1, sent2, ...]], ...]`). Zero answer leakage.
+    """
+    docs: list[dict[str, str]] = []
+    if isinstance(raw_context, dict):
+        titles = raw_context.get("title", [])
+        sentences_list = raw_context.get("sentences", [])
+        for idx, (title, sents) in enumerate(zip(titles, sentences_list)):
+            text = " ".join(str(s).strip() for s in sents if str(s).strip())
+            if text:
+                docs.append({"id": f"{prefix}_ctx_{idx}", "title": str(title).strip(), "text": text})
+    elif isinstance(raw_context, list):
+        for idx, item in enumerate(raw_context):
+            if isinstance(item, (list, tuple)) and len(item) >= 2:
+                title = str(item[0]).strip()
+                sents = item[1]
+                text = (
+                    " ".join(str(s).strip() for s in sents if str(s).strip())
+                    if isinstance(sents, list)
+                    else str(sents).strip()
+                )
+                if text:
+                    docs.append({"id": f"{prefix}_ctx_{idx}", "title": title, "text": text})
+    return docs
+
+
+def build_corpus_from_examples(examples: Sequence[QAExample]) -> list[dict[str, str]]:
+    """Build a deduplicated retrieval corpus of real Wikipedia paragraphs from QAExample metadata."""
+    corpus: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for ex in examples:
+        for doc in ex.metadata.get("context_docs", []):
+            title = str(doc.get("title", "")).strip()
+            text = str(doc.get("text", "")).strip()
+            key = (title.lower(), text[:120].lower())
+            if text and key not in seen:
+                seen.add(key)
+                corpus.append({"id": f"wiki_{len(corpus)}", "title": title, "text": text})
+    return corpus
+
+
 def _normalize_hotpotqa(row: dict[str, Any], idx: int) -> QAExample:
+    ex_id = str(row.get("id", f"hotpotqa_{idx}"))
     return QAExample(
-        id=str(row.get("id", f"hotpotqa_{idx}")),
+        id=ex_id,
         dataset="hotpotqa",
         question=str(row["question"]).strip(),
         answers=[str(row["answer"]).strip()],
-        metadata={"type": row.get("type"), "level": row.get("level")},
+        metadata={
+            "type": row.get("type"),
+            "level": row.get("level"),
+            "context_docs": _extract_wiki_context_docs(row.get("context"), prefix=ex_id),
+        },
     )
 
 
 def _normalize_2wikimultihopqa(row: dict[str, Any], idx: int) -> QAExample:
+    ex_id = str(row.get("_id", row.get("id", f"2wiki_{idx}")))
     answer = row.get("answer") or row.get("answers")
     answers = [str(a).strip() for a in answer] if isinstance(answer, list) else [str(answer).strip()]
     return QAExample(
-        id=str(row.get("_id", row.get("id", f"2wiki_{idx}"))),
+        id=ex_id,
         dataset="2wikimultihopqa",
         question=str(row["question"]).strip(),
         answers=answers,
-        metadata={"type": row.get("type")},
+        metadata={
+            "type": row.get("type"),
+            "context_docs": _extract_wiki_context_docs(row.get("context"), prefix=ex_id),
+        },
     )
 
 

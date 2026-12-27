@@ -55,12 +55,42 @@ def test_improvement1_multi_signal_confidence() -> None:
     low_vec = {10: np.array([-5.0, 0.0, 0.0, 0.0], dtype=np.float32)}
 
     hist: list[float] = []
-    c_high = est.estimate(high_vec, hist, token_log_prob=math.log(0.95), consistency_score=0.9)
-    c_low = est.estimate(low_vec, hist, token_log_prob=math.log(0.10), consistency_score=0.2)
+    lp_hist: list[float] = []
+    c_high = est.estimate(high_vec, hist, token_log_prob=math.log(0.95), consistency_score=0.9, log_prob_history=lp_hist)
+    c_low = est.estimate(low_vec, hist, token_log_prob=math.log(0.60), consistency_score=0.2, log_prob_history=lp_hist)
 
     assert 0.0 <= c_low.combined < c_high.combined <= 1.0
     assert c_high.c_prob == pytest.approx(0.95, abs=1e-4)
+    # Sequence calibration maps the lower log_prob token cleanly to 0.0 instead of overconfident 0.60
+    assert c_low.c_prob == pytest.approx(0.0, abs=1e-4)
     assert c_high.c_consistency == pytest.approx(0.9, abs=1e-4)
+
+
+def test_real_wiki_context_corpus_builder() -> None:
+    from inker.data import QAExample, build_corpus_from_examples
+
+    ex1 = QAExample(
+        id="1",
+        dataset="hotpotqa",
+        question="Q1?",
+        answers=["A1"],
+        metadata={"context_docs": [{"id": "c1", "title": "Paris", "text": "Paris is in France."}]},
+    )
+    ex2 = QAExample(
+        id="2",
+        dataset="hotpotqa",
+        question="Q2?",
+        answers=["A2"],
+        metadata={
+            "context_docs": [
+                {"id": "c2", "title": "Paris", "text": "Paris is in France."},  # duplicate
+                {"id": "c3", "title": "Lyon", "text": "Lyon is a city in France."},
+            ]
+        },
+    )
+    corpus = build_corpus_from_examples([ex1, ex2])
+    assert len(corpus) == 2
+    assert {d["title"] for d in corpus} == {"Paris", "Lyon"}
 
 
 def test_improvement2_adaptive_threshold() -> None:

@@ -77,6 +77,7 @@ class INKERPlusPipeline:
         accumulated_text = ""
         accumulated_tokens: list[str] = []
         raw_hidden_history: list[float] = []
+        log_prob_history: list[float] = []
         confidence_history: list[float] = []
 
         retrieval_count = 0
@@ -113,6 +114,7 @@ class INKERPlusPipeline:
                     confidence_history=confidence_history,
                     token_log_prob=step.log_prob,
                     retrievals_so_far=retrieval_count,
+                    log_prob_history=log_prob_history,
                 )
 
                 if decision.triggered and retrieval_count < self.options.max_retrieval_calls:

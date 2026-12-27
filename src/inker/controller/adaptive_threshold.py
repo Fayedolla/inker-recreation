@@ -127,12 +127,14 @@ class INKERPlusTrigger:
         token_log_prob: float,
         retrievals_so_far: int = 0,
         consistency_score: float | None = None,
+        log_prob_history: list[float] | None = None,
     ) -> tuple[TriggerDecision, MultiSignalConfidence, AdaptiveThresholdState]:
         conf = self.confidence_estimator.estimate(
             hidden_states_by_layer=hidden_states_by_layer,
             raw_hidden_history=raw_hidden_history,
             token_log_prob=token_log_prob,
             consistency_score=consistency_score,
+            log_prob_history=log_prob_history,
         )
         confidence_history.append(conf.combined)
 
