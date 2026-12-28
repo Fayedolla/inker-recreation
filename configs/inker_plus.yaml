@@ -34,10 +34,10 @@ improvements:
   adaptive_threshold:
     enabled: true
     mode: "adaptive" # Options: fixed_original, fixed_tuned, adaptive
-    base_threshold: 0.5
-    complexity_weight: 0.35
-    uncertainty_weight: 0.25
-    retrieval_cost_penalty: 0.12
+    base_threshold: 0.26
+    complexity_weight: 0.25
+    uncertainty_weight: 0.20
+    retrieval_cost_penalty: 0.20
 
   # Improvement 3: Hybrid retrieval (BM25 + Dense + RRF + Optional Reranker)
   hybrid_retrieval:
@@ -50,7 +50,7 @@ improvements:
     candidate_multiplier: 5
     reranker_enabled: true
     reranker_model: "cross-encoder/ms-marco-MiniLM-L-6-v2"
-    top_k: 3
+    top_k: 4
 
   # Improvement 4: Multi-hop reasoning state tracking
   reasoning_state:
@@ -68,7 +68,7 @@ improvements:
     check_conflicts: true
     trigger_followup_on_conflict: false
     use_cross_encoder_verifier: true
-    min_cross_encoder_score: 0.0
+    min_cross_encoder_score: 0.5
 
 retrieval:
   max_retrieval_calls: 5

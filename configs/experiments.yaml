@@ -39,6 +39,7 @@ experiments:
     overrides:
       improvements.improved_confidence.enabled: true
       improvements.adaptive_threshold.enabled: false
+      improvements.adaptive_threshold.base_threshold: 0.40
       improvements.hybrid_retrieval.enabled: false
       improvements.reasoning_state.enabled: false
       improvements.evidence_verification.enabled: false
