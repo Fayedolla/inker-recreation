@@ -102,7 +102,11 @@ class OriginalINKERPipeline:
                     # IE-KQF: formulate q+ = concat(P, I) using attention over previous tokens
                     prev_tokens = list(segment_tokens)
                     prev_attns = list(step.attention_over_generated)
-                    if len(prev_attns) != len(prev_tokens):
+                    if not prev_tokens and accumulated_tokens:
+                        # On Round 2+ step 0, carry over prior accepted tokens so P is not empty
+                        prev_tokens = list(accumulated_tokens)
+                        prev_attns = [1.0] * len(prev_tokens)
+                    elif len(prev_attns) != len(prev_tokens):
                         # Safe fallback if backend did not provide per-token attention for step 0
                         prev_attns = [1.0] * len(prev_tokens)
 

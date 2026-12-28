@@ -34,12 +34,13 @@ Please follow the example to output:
 Query:{question}
 Information:"""
 
-# Exact Fig. 4 (p. 7) template
+# Exact Fig. 4 (p. 7) template + DRAGIN base-model Answer continuation cue (p. 8)
 TRUNCATION_POINT_ANSWER_TEMPLATE = """{examples}
 Question: {question}
 Context:{prefix}
 {retrieved_docs}
-Answer in the same format as before."""
+Answer in the same format as before.
+Answer:{answer_prefix}"""
 
 DATASET_FEW_SHOT_EXAMPLES: dict[str, str] = {
     # Fig. D.2 (p. 17)
@@ -173,11 +174,13 @@ def format_truncation_continuation_prompt(
     """Format the continual generation prompt after truncation and retrieval (Fig. 4)."""
     examples = get_dataset_examples(dataset_name)
     docs_block = "\n".join(f"[{idx + 1}] {doc}" for idx, doc in enumerate(retrieved_docs))
+    answer_prefix = f" {prefix.strip()}" if prefix.strip() else ""
     return TRUNCATION_POINT_ANSWER_TEMPLATE.format(
         examples=examples,
         question=question,
         prefix=prefix,
         retrieved_docs=docs_block,
+        answer_prefix=answer_prefix,
     )
 
 
