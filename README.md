@@ -36,4 +36,6 @@ This repository is organized into two clearly separated tracks to preserve resea
 
 ## Current Status
 
-- **Phase 0 (Workspace & Research Preparation)**: Project structure initialized; awaiting Google Colab runtime connection confirmation and paper PDF inspection.
+- **Phases 0–5 Complete**:
+  - Full paper analysis, modular `src/inker/` implementation (`E0`–`E6`), 18/18 CPU-only unit tests passing, and end-to-end Google Colab A100-40GB (`float16`) evaluation & ablation suite completed.
+  - See [docs/research_report.md](docs/research_report.md) for verified `E0`–`E6` benchmark tables, ablation studies, paired $t$-tests, and documented reproduction limitations.
