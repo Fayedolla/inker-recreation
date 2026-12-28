@@ -160,12 +160,24 @@ class INKERPlusPipeline:
                             retrieval_count += 1
                             followup_query = f"{question} {formulated.external_info}".strip()
                             followup_docs = self.retriever.retrieve(followup_query, top_k=self.options.top_k)
-                            seen_ids = {d.doc_id for d in docs}
-                            for d in followup_docs:
+                            # When initial docs had low relevance, prioritize follow-up docs;
+                            # otherwise merge and keep highest-scoring unique passages.
+                            ordered_pool = (
+                                list(followup_docs) + list(docs)
+                                if not ver.is_relevant
+                                else sorted(
+                                    list(docs) + list(followup_docs),
+                                    key=lambda d: d.score,
+                                    reverse=True,
+                                )
+                            )
+                            deduped = []
+                            seen_ids: set[str] = set()
+                            for d in ordered_pool:
                                 if d.doc_id not in seen_ids:
-                                    docs.append(d)
+                                    deduped.append(d)
                                     seen_ids.add(d.doc_id)
-                            docs = docs[: self.options.top_k]
+                            docs = deduped[: self.options.top_k]
                             retrieval_queries.append(followup_query)
 
                     doc_strings = [doc.to_prompt_string() for doc in docs]

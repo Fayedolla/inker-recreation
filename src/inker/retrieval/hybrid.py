@@ -147,6 +147,16 @@ class CrossEncoderReranker:
 
             self._model = CrossEncoder(model_name)
 
+    def score(self, query: str, passages: Sequence[str]) -> list[float]:
+        """Return cross-encoder relevance scores for (query, passage) pairs."""
+        if not passages:
+            return []
+        if self._score_fn is not None:
+            return [float(s) for s in self._score_fn(query, passages)]
+        assert self._model is not None
+        pairs = [(query, p) for p in passages]
+        return [float(s) for s in self._model.predict(pairs)]
+
     def rerank(
         self,
         query: str,
@@ -157,12 +167,7 @@ class CrossEncoderReranker:
             return []
 
         passages = [doc.to_prompt_string() for doc in documents]
-        if self._score_fn is not None:
-            scores = list(self._score_fn(query, passages))
-        else:
-            assert self._model is not None
-            pairs = [(query, p) for p in passages]
-            scores = [float(s) for s in self._model.predict(pairs)]
+        scores = self.score(query, passages)
 
         ranked = sorted(zip(scores, documents), key=lambda item: item[0], reverse=True)
         reranked: list[RetrievedDocument] = []

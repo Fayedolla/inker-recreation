@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from inker.controller.stopwords import is_stopword_token
 from inker.retrieval.base import RetrievedDocument
@@ -58,7 +58,11 @@ def _extract_years(text: str) -> set[str]:
 
 
 class EvidenceVerifier:
-    """Deterministic, auditable evidence verifier measuring relevance, support, and conflict."""
+    """Deterministic, auditable evidence verifier measuring relevance, support, and conflict.
+
+    Supports both fast lexical overlap (default, zero-download) and neural cross-encoder
+    scoring (via ``cross_encoder_score_fn``) for higher-precision relevance verification.
+    """
 
     def __init__(
         self,
@@ -66,11 +70,15 @@ class EvidenceVerifier:
         min_claim_support_overlap: float = 0.15,
         check_conflicts: bool = True,
         trigger_followup_on_conflict: bool = True,
+        cross_encoder_score_fn: Callable[[str, Sequence[str]], Sequence[float]] | None = None,
+        min_cross_encoder_score: float = 0.0,
     ) -> None:
         self.min_relevance_overlap = min_relevance_overlap
         self.min_claim_support_overlap = min_claim_support_overlap
         self.check_conflicts = check_conflicts
         self.trigger_followup_on_conflict = trigger_followup_on_conflict
+        self.cross_encoder_score_fn = cross_encoder_score_fn
+        self.min_cross_encoder_score = float(min_cross_encoder_score)
 
     def verify(
         self,
@@ -96,16 +104,28 @@ class EvidenceVerifier:
         accepted: list[RetrievedDocument] = []
         support_scores: list[float] = []
 
-        for doc in documents:
-            doc_tokens = _content_tokens(f"{doc.title} {doc.text}")
-            rel = (len(q_tokens & doc_tokens) / max(len(q_tokens), 1)) if q_tokens else 0.0
-            relevance_scores.append(round(float(rel), 4))
-            if rel >= self.min_relevance_overlap:
-                accepted.append(doc)
+        if self.cross_encoder_score_fn is not None:
+            passages = [doc.to_prompt_string() for doc in documents]
+            ce_scores = [float(s) for s in self.cross_encoder_score_fn(query, passages)]
+            for doc, ce_score in zip(documents, ce_scores):
+                relevance_scores.append(round(ce_score, 4))
+                if ce_score >= self.min_cross_encoder_score:
+                    accepted.append(doc)
+                if claim_tokens:
+                    doc_tokens = _content_tokens(f"{doc.title} {doc.text}")
+                    sup = len(claim_tokens & doc_tokens) / max(len(claim_tokens), 1)
+                    support_scores.append(float(sup))
+        else:
+            for doc in documents:
+                doc_tokens = _content_tokens(f"{doc.title} {doc.text}")
+                rel = (len(q_tokens & doc_tokens) / max(len(q_tokens), 1)) if q_tokens else 0.0
+                relevance_scores.append(round(float(rel), 4))
+                if rel >= self.min_relevance_overlap:
+                    accepted.append(doc)
 
-            if claim_tokens:
-                sup = len(claim_tokens & doc_tokens) / max(len(claim_tokens), 1)
-                support_scores.append(float(sup))
+                if claim_tokens:
+                    sup = len(claim_tokens & doc_tokens) / max(len(claim_tokens), 1)
+                    support_scores.append(float(sup))
 
         is_relevant = len(accepted) > 0
         # Keep top retrieved doc as fallback if none crossed threshold, while still flagging low relevance

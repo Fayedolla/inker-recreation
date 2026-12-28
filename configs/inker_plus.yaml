@@ -35,9 +35,9 @@ improvements:
     enabled: true
     mode: "adaptive" # Options: fixed_original, fixed_tuned, adaptive
     base_threshold: 0.5
-    complexity_weight: 0.2
-    uncertainty_weight: 0.2
-    retrieval_cost_penalty: 0.1
+    complexity_weight: 0.35
+    uncertainty_weight: 0.25
+    retrieval_cost_penalty: 0.12
 
   # Improvement 3: Hybrid retrieval (BM25 + Dense + RRF + Optional Reranker)
   hybrid_retrieval:
@@ -47,7 +47,8 @@ improvements:
     dense_model: "BAAI/bge-small-en-v1.5"
     fusion_method: "rrf" # Reciprocal Rank Fusion
     rrf_k: 60
-    reranker_enabled: false
+    candidate_multiplier: 5
+    reranker_enabled: true
     reranker_model: "cross-encoder/ms-marco-MiniLM-L-6-v2"
     top_k: 3
 
@@ -65,7 +66,9 @@ improvements:
     check_claim_support: true
     check_relevance: true
     check_conflicts: true
-    trigger_followup_on_conflict: true
+    trigger_followup_on_conflict: false
+    use_cross_encoder_verifier: true
+    min_cross_encoder_score: 0.0
 
 retrieval:
   max_retrieval_calls: 5

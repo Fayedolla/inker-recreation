@@ -200,6 +200,28 @@ def test_improvement5_evidence_verifier_detects_conflict() -> None:
     assert ver.needs_followup_retrieval is True
 
 
+def test_improvement5_cross_encoder_evidence_verifier() -> None:
+    reranker = CrossEncoderReranker(
+        score_fn=lambda q, passages: [2.5 if "1999" in p else -1.5 for p in passages]
+    )
+    verifier = EvidenceVerifier(
+        cross_encoder_score_fn=reranker.score,
+        min_cross_encoder_score=0.0,
+        trigger_followup_on_conflict=False,
+    )
+    d_good = RetrievedDocument(doc_id="good", title="End of Days", text="Released in 1999.", score=1.0)
+    d_bad = RetrievedDocument(doc_id="bad", title="Cooking", text="Pasta sauce recipe.", score=0.5)
+
+    ver_ok = verifier.verify("End of Days release year", "", [d_good, d_bad])
+    assert ver_ok.is_relevant is True
+    assert [d.doc_id for d in ver_ok.accepted_docs] == ["good"]
+    assert ver_ok.needs_followup_retrieval is False
+
+    ver_low = verifier.verify("End of Days release year", "", [d_bad])
+    assert ver_low.is_relevant is False
+    assert ver_low.needs_followup_retrieval is True
+
+
 class _MockINKERPlusLLM(BaseLLMBackend):
     def __init__(self) -> None:
         self._high = {10: np.array([5.0, 0.0, 0.0, 0.0], dtype=np.float32)}
