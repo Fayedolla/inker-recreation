@@ -2,11 +2,12 @@
 
 from inker.pipeline.inker_plus import INKERPlusPipeline, INKERPlusPipelineOptions
 from inker.pipeline.original_inker import OriginalINKERPipeline
-from inker.pipeline.standard_rag import PipelineResult, StandardRAGPipeline
+from inker.pipeline.standard_rag import NoRAGPipeline, PipelineResult, StandardRAGPipeline
 
 __all__ = [
     "INKERPlusPipeline",
     "INKERPlusPipelineOptions",
+    "NoRAGPipeline",
     "OriginalINKERPipeline",
     "PipelineResult",
     "StandardRAGPipeline",

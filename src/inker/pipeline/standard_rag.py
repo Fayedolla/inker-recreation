@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
-from inker.data.prompts import get_dataset_examples
+from inker.data.prompts import format_initial_qa_prompt, get_dataset_examples
 from inker.evaluation.metrics import extract_final_answer
 from inker.models.llm import BaseLLMBackend
 from inker.retrieval.base import BaseRetriever
@@ -65,6 +65,33 @@ class StandardRAGPipeline:
             retrieval_count=1,
             retrieval_queries=[question],
             retrieved_docs=[doc_strings],
+            latency_seconds=latency,
+            tokens_generated=len(raw.split()),
+        )
+
+
+class NoRAGPipeline:
+    """Direct generation without retrieval (wo-RAG baseline from Paper Table 2)."""
+
+    def __init__(
+        self,
+        llm: BaseLLMBackend,
+        max_generation_tokens: int = 256,
+    ) -> None:
+        self.llm = llm
+        self.max_generation_tokens = max_generation_tokens
+
+    def run(self, question: str, dataset_name: str) -> PipelineResult:
+        t0 = time.perf_counter()
+        prompt = format_initial_qa_prompt(dataset_name, question)
+        raw = self.llm.generate_text(prompt, max_new_tokens=self.max_generation_tokens)
+        latency = time.perf_counter() - t0
+        return PipelineResult(
+            raw_generation=raw,
+            prediction=extract_final_answer(raw),
+            retrieval_count=0,
+            retrieval_queries=[],
+            retrieved_docs=[],
             latency_seconds=latency,
             tokens_generated=len(raw.split()),
         )
