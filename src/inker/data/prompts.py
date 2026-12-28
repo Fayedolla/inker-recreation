@@ -179,3 +179,24 @@ def format_truncation_continuation_prompt(
         prefix=prefix,
         retrieved_docs=docs_block,
     )
+
+
+def format_inker_plus_grounded_prompt(
+    dataset_name: str,
+    question: str,
+    retrieved_docs: list[str],
+) -> str:
+    """Format grounded regeneration prompt for INKER++ (compatible with base & chat LLMs).
+
+    Uses the exact same few-shot `Documents: ... Answer:` structure as Standard RAG so
+    base completion models (like Mistral-7B-v0.1) reliably follow the reasoning format
+    and do not stay anchored to an ungrounded pre-retrieval prefix.
+    """
+    examples = get_dataset_examples(dataset_name)
+    docs_block = "\n".join(f"[{idx + 1}] {doc}" for idx, doc in enumerate(retrieved_docs))
+    return (
+        f"{examples}\n"
+        f"Question: {question}\n"
+        f"Documents:\n{docs_block}\n"
+        f"Answer:"
+    )

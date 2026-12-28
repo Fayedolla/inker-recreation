@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from inker.controller.adaptive_threshold import INKERPlusTrigger
 from inker.data.prompts import (
     format_initial_qa_prompt,
-    format_truncation_continuation_prompt,
+    format_inker_plus_grounded_prompt,
 )
 from inker.evaluation.metrics import extract_final_answer
 from inker.formulation.ie_kqf import IEKQFQueryFormulator
@@ -205,12 +205,13 @@ class INKERPlusPipeline:
                         }
                     )
 
-                    accumulated_text += segment_text
-                    accumulated_tokens.extend(segment_tokens)
-                    current_prompt = format_truncation_continuation_prompt(
+                    # Reset ungrounded pre-retrieval prefix so the model generates a clean,
+                    # evidence-grounded answer using the retrieved documents.
+                    accumulated_text = ""
+                    accumulated_tokens = []
+                    current_prompt = format_inker_plus_grounded_prompt(
                         dataset_name=dataset_name,
                         question=question,
-                        prefix=accumulated_text.strip(),
                         retrieved_docs=doc_strings,
                     )
                     break
