@@ -85,6 +85,7 @@ class INKERPlusPipeline:
         internal_phrases_log: list[list[str]] = []
         external_info_log: list[str] = []
         retrieved_docs_log: list[list[str]] = []
+        accumulated_evidence_docs: list[str] = []
         trigger_events: list[dict[str, object]] = []
         total_tokens_generated = 0
 
@@ -142,13 +143,21 @@ class INKERPlusPipeline:
                         )
                         query_to_run = self.state_tracker.augment_query(reasoning_state, formulated.query)
 
-                    docs = self.retriever.retrieve(query_to_run, top_k=self.options.top_k)
+                    # Use question-anchored reranking when HybridRetriever is active
+                    if hasattr(self.retriever, "reranker"):
+                        docs = self.retriever.retrieve(
+                            query_to_run,
+                            top_k=self.options.top_k,
+                            rerank_query=question,
+                        )
+                    else:
+                        docs = self.retriever.retrieve(query_to_run, top_k=self.options.top_k)
 
                     # Improvement 5: Evidence verification (relevance, support, conflict, follow-up)
                     verification_summary: dict[str, object] | None = None
                     if self.options.use_evidence_verification:
                         ver = self.evidence_verifier.verify(
-                            query=query_to_run,
+                            query=question,
                             partial_claim=accumulated_text + segment_text,
                             documents=docs,
                         )
@@ -159,7 +168,14 @@ class INKERPlusPipeline:
                         if ver.needs_followup_retrieval and retrieval_count < self.options.max_retrieval_calls:
                             retrieval_count += 1
                             followup_query = f"{question} {formulated.external_info}".strip()
-                            followup_docs = self.retriever.retrieve(followup_query, top_k=self.options.top_k)
+                            if hasattr(self.retriever, "reranker"):
+                                followup_docs = self.retriever.retrieve(
+                                    followup_query,
+                                    top_k=self.options.top_k,
+                                    rerank_query=question,
+                                )
+                            else:
+                                followup_docs = self.retriever.retrieve(followup_query, top_k=self.options.top_k)
                             # When initial docs had low relevance, prioritize follow-up docs;
                             # otherwise merge and keep highest-scoring unique passages.
                             ordered_pool = (
@@ -181,6 +197,15 @@ class INKERPlusPipeline:
                             retrieval_queries.append(followup_query)
 
                     doc_strings = [doc.to_prompt_string() for doc in docs]
+                    # Accumulate unique evidence across multi-hop rounds (newest top docs first, capped at top_k + 2)
+                    merged_evidence: list[str] = []
+                    seen_evidence: set[str] = set()
+                    for ds in doc_strings + accumulated_evidence_docs:
+                        if ds not in seen_evidence:
+                            merged_evidence.append(ds)
+                            seen_evidence.add(ds)
+                    accumulated_evidence_docs = merged_evidence[: self.options.top_k + 2]
+
                     if reasoning_state is not None:
                         self.state_tracker.update_from_evidence(reasoning_state, doc_strings)
 
@@ -206,13 +231,13 @@ class INKERPlusPipeline:
                     )
 
                     # Reset ungrounded pre-retrieval prefix so the model generates a clean,
-                    # evidence-grounded answer using the retrieved documents.
+                    # evidence-grounded answer using all accumulated multi-hop documents.
                     accumulated_text = ""
                     accumulated_tokens = []
                     current_prompt = format_inker_plus_grounded_prompt(
                         dataset_name=dataset_name,
                         question=question,
-                        retrieved_docs=doc_strings,
+                        retrieved_docs=accumulated_evidence_docs,
                     )
                     break
 

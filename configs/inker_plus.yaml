@@ -71,7 +71,7 @@ improvements:
     min_cross_encoder_score: 0.5
 
 retrieval:
-  max_retrieval_calls: 5
+  max_retrieval_calls: 2
 
 dataset:
   name: "2wikimultihopqa"

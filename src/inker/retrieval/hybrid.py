@@ -206,7 +206,12 @@ class HybridRetriever(BaseRetriever):
         self.candidate_multiplier = max(1, candidate_multiplier)
         self.reranker = reranker
 
-    def retrieve(self, query: str, top_k: int = 3) -> list[RetrievedDocument]:
+    def retrieve(
+        self,
+        query: str,
+        top_k: int = 3,
+        rerank_query: str | None = None,
+    ) -> list[RetrievedDocument]:
         fetch_k = top_k * self.candidate_multiplier if self.reranker is not None else top_k * 2
 
         ranked_lists: list[list[RetrievedDocument]] = []
@@ -221,5 +226,9 @@ class HybridRetriever(BaseRetriever):
             candidates = reciprocal_rank_fusion(ranked_lists, rrf_k=self.rrf_k, top_k=fetch_k)
 
         if self.reranker is not None:
-            return self.reranker.rerank(query=query, documents=candidates, top_k=top_k)
+            return self.reranker.rerank(
+                query=rerank_query or query,
+                documents=candidates,
+                top_k=top_k,
+            )
         return candidates[:top_k]
