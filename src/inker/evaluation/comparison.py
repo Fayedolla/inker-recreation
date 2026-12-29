@@ -46,6 +46,19 @@ def compare_experiments(
                 row[f"p_value_vs_{baseline_key}"] = ttest["p_value"]
                 row[f"significant_vs_{baseline_key}"] = ttest["significant_p05"]
 
+                # Dual EM & F1 paired t-tests matching Paper Table 2 & Appendix A (p. 9, 13)
+                em_exp = [float(rec_by_id[i].get("exact_match", 0.0)) for i in shared_ids]
+                em_base = [float(baseline_by_id[i].get("exact_match", 0.0)) for i in shared_ids]
+                ttest_em = paired_t_test(em_exp, em_base)
+                row[f"p_value_em_vs_{baseline_key}"] = ttest_em["p_value"]
+                row[f"sig_em_vs_{baseline_key}"] = ttest_em["significant_p05"]
+
+                f1_exp = [float(rec_by_id[i].get("f1", 0.0)) for i in shared_ids]
+                f1_base = [float(baseline_by_id[i].get("f1", 0.0)) for i in shared_ids]
+                ttest_f1 = paired_t_test(f1_exp, f1_base)
+                row[f"p_value_f1_vs_{baseline_key}"] = ttest_f1["p_value"]
+                row[f"sig_f1_vs_{baseline_key}"] = ttest_f1["significant_p05"]
+
             base_agg = aggregate_example_metrics(list(baseline_by_id.values()))
             base_ret = base_agg.get("avg_retrieval_calls", 0.0)
             if base_ret > 0:

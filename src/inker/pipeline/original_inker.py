@@ -7,6 +7,7 @@ import time
 
 from inker.controller.trigger import IEKRTTrigger
 from inker.data.prompts import (
+    format_external_knowledge_prompt,
     format_initial_qa_prompt,
     format_truncation_continuation_prompt,
 )
@@ -28,7 +29,8 @@ class OriginalINKERPipeline:
     3. At each token t_i, evaluate IE-KRT: K(t_i) = (E - m_tilde_i) * s_i > theta.
     4. If triggered:
        a. Truncate the generated sequence at t_i (keeping prefix before t_i).
-       b. Formulate retrieval query q+ = concat(P, I) via IE-KQF.
+       b. Formulate retrieval query q+ = concat(P, I) via IE-KQF (Sec. 3.3 & Table C.7:
+          previous tokens t_{i-1}..t_1 by default; optional `include_trigger_token_in_p=True`).
        c. Retrieve top-k = 3 documents via BM25.
        d. Re-prompt from the truncation point using Fig. 4 template + retrieved docs.
        e. Continue generating and monitoring until completion or max length / max calls.
@@ -43,6 +45,7 @@ class OriginalINKERPipeline:
         top_k: int = 3,
         max_generation_tokens: int = 256,
         max_retrieval_calls: int = 5,
+        include_trigger_token_in_p: bool = False,
     ) -> None:
         self.llm = llm
         self.trigger = trigger
@@ -51,6 +54,7 @@ class OriginalINKERPipeline:
         self.top_k = top_k
         self.max_generation_tokens = max_generation_tokens
         self.max_retrieval_calls = max_retrieval_calls
+        self.include_trigger_token_in_p = include_trigger_token_in_p
 
     def run(self, question: str, dataset_name: str) -> PipelineResult:
         t0 = time.perf_counter()
@@ -68,9 +72,11 @@ class OriginalINKERPipeline:
         retrieved_docs_log: list[list[str]] = []
         trigger_events: list[dict[str, object]] = []
         total_tokens_generated = 0
+        total_consumed_tokens = 0
 
         while total_tokens_generated < self.max_generation_tokens:
             remaining_budget = self.max_generation_tokens - total_tokens_generated
+            total_consumed_tokens += self.llm.count_tokens(current_prompt)
             segment_tokens: list[str] = []
             segment_text = ""
             triggered_this_round = False
@@ -86,6 +92,7 @@ class OriginalINKERPipeline:
                     break
 
                 total_tokens_generated += 1
+                total_consumed_tokens += 1
                 decision = self.trigger.evaluate_token(
                     token_text=step.token_text,
                     token_index=len(accumulated_tokens) + step_idx,
@@ -110,11 +117,22 @@ class OriginalINKERPipeline:
                         # Safe fallback if backend did not provide per-token attention for step 0
                         prev_attns = [1.0] * len(prev_tokens)
 
+                    if self.include_trigger_token_in_p and step.token_text.strip():
+                        # Safely append triggering token with max attention weight without discarding real weights
+                        prev_tokens.append(step.token_text)
+                        prev_attns.append(max(prev_attns) if prev_attns else 1.0)
+
                     formulated = self.formulator.formulate(
                         original_query=question,
                         generated_tokens=prev_tokens,
                         attention_weights=prev_attns,
                     )
+                    if formulated.external_info and not getattr(
+                        self.formulator.external_extractor, "last_call_was_cached", False
+                    ):
+                        total_consumed_tokens += self.llm.count_tokens(
+                            format_external_knowledge_prompt(question)
+                        ) + self.llm.count_tokens(formulated.external_info)
 
                     docs = self.retriever.retrieve(formulated.query, top_k=self.top_k)
                     doc_strings = [doc.to_prompt_string() for doc in docs]
@@ -171,4 +189,5 @@ class OriginalINKERPipeline:
             trigger_events=trigger_events,
             latency_seconds=latency,
             tokens_generated=total_tokens_generated,
+            consumed_tokens=total_consumed_tokens,
         )

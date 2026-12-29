@@ -12,7 +12,8 @@ from __future__ import annotations
 import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Iterator, Sequence
+from pathlib import Path
+from typing import Callable, Iterator, Sequence
 
 import numpy as np
 
@@ -20,9 +21,69 @@ from inker.controller.confidence import resolve_layer_indices
 from inker.env import is_running_in_colab
 
 
+def extract_hidden_states_resumable(
+    texts: Sequence[str],
+    extract_one_fn: Callable[[str], dict[int, np.ndarray]],
+    layers: Sequence[int],
+    checkpoint_path: str | Path | None = None,
+    checkpoint_every: int = 64,
+) -> dict[int, np.ndarray]:
+    """Extract per-layer hidden states with atomic chunked checkpointing and auto-resume.
+
+    If Colab disconnects mid-calibration, restarting with the same `checkpoint_path`
+    reloads all previously saved rows and resumes seamlessly from the next index.
+    """
+    layer_list = [int(l) for l in layers]
+    total = len(texts)
+    if total == 0:
+        raise ValueError("texts must contain at least one item.")
+
+    ckpt = Path(checkpoint_path) if checkpoint_path is not None else None
+    collected: dict[int, list[np.ndarray]] = {l: [] for l in layer_list}
+    start_idx = 0
+
+    if ckpt is not None and ckpt.exists():
+        with np.load(ckpt) as data:
+            saved_total = int(data["total_expected"][0]) if "total_expected" in data else -1
+            saved_count = int(data["completed_count"][0]) if "completed_count" in data else 0
+            if saved_total == total and 0 < saved_count <= total and all(f"layer_{l}" in data for l in layer_list):
+                for l in layer_list:
+                    arr = np.array(data[f"layer_{l}"], copy=True)
+                    collected[l] = [arr[i] for i in range(saved_count)]
+                start_idx = saved_count
+        if start_idx == total:
+            return {l: np.stack(collected[l], axis=0) for l in layer_list}
+
+    def _flush_checkpoint(completed: int) -> None:
+        if ckpt is None:
+            return
+        ckpt.parent.mkdir(parents=True, exist_ok=True)
+        # Keep .npz suffix so np.savez does not append a second .npz extension
+        tmp_path = ckpt.with_name(f"{ckpt.stem}.tmp.npz")
+        arrays: dict[str, np.ndarray] = {
+            "completed_count": np.array([completed], dtype=np.int64),
+            "total_expected": np.array([total], dtype=np.int64),
+        }
+        for l in layer_list:
+            arrays[f"layer_{l}"] = np.stack(collected[l], axis=0)
+        np.savez(tmp_path, **arrays)
+        os.replace(tmp_path, ckpt)
+
+    step_interval = max(1, int(checkpoint_every))
+    for idx in range(start_idx, total):
+        per_layer = extract_one_fn(texts[idx])
+        for l in layer_list:
+            collected[l].append(np.asarray(per_layer[l], dtype=np.float32))
+        completed = idx + 1
+        if ckpt is not None and (completed % step_interval == 0 or completed == total):
+            _flush_checkpoint(completed)
+
+    return {l: np.stack(collected[l], axis=0) for l in layer_list}
+
+
 @dataclass(frozen=True)
 class TokenStep:
-    """Single generated token with internal states required by IE-KRT and IE-KQF."""
+    """Single generated token with internal states required by IE-KRT, IE-KQF, and DRAGIN."""
 
     token_id: int
     token_text: str
@@ -30,6 +91,7 @@ class TokenStep:
     attention_over_generated: list[float] = field(default_factory=list)
     log_prob: float = 0.0
     is_eos: bool = False
+    entropy: float = 0.0
 
 
 class BaseLLMBackend(ABC):
@@ -62,6 +124,10 @@ class BaseLLMBackend(ABC):
         stop_strings: Sequence[str] = ("\nQuestion:",),
     ) -> str:
         """Generate a plain text completion (used for IE-KQF external knowledge I and E0 RAG)."""
+
+    def count_tokens(self, text: str) -> int:
+        """Count tokens in `text` (subword tokenizer on real LLMs; whitespace fallback for mocks)."""
+        return len(text.split()) if text else 0
 
 
 class HuggingFaceCausalLM(BaseLLMBackend):
@@ -138,19 +204,26 @@ class HuggingFaceCausalLM(BaseLLMBackend):
     def monitored_layers(self) -> list[int]:
         return list(self._monitored_layers)
 
+    def count_tokens(self, text: str) -> int:
+        """Return exact subword token count using the loaded Hugging Face tokenizer."""
+        if not text:
+            return 0
+        return len(self.tokenizer.encode(text, add_special_tokens=False))
+
     def extract_last_token_hidden_states(
         self,
         texts: Sequence[str],
         max_length: int = 128,
+        checkpoint_path: str | Path | None = None,
+        checkpoint_every: int = 64,
     ) -> dict[int, np.ndarray]:
-        """Extract final-token hidden states across monitored layers for PCA calibration."""
+        """Extract final-token hidden states across monitored layers with optional atomic checkpointing."""
         import torch
 
-        collected: dict[int, list[np.ndarray]] = {l: [] for l in self._monitored_layers}
         device = next(self.model.parameters()).device
 
-        with torch.no_grad():
-            for text in texts:
+        def _extract_one(text: str) -> dict[int, np.ndarray]:
+            with torch.no_grad():
                 encoded = self.tokenizer(
                     text,
                     return_tensors="pt",
@@ -159,11 +232,18 @@ class HuggingFaceCausalLM(BaseLLMBackend):
                 ).to(device)
                 out = self.model(**encoded, output_hidden_states=True, use_cache=False)
                 # hidden_states[0] is embeddings; hidden_states[l + 1] is transformer layer l
-                for l in self._monitored_layers:
-                    vec = out.hidden_states[l + 1][0, -1, :].detach().float().cpu().numpy()
-                    collected[l].append(vec)
+                return {
+                    l: out.hidden_states[l + 1][0, -1, :].detach().float().cpu().numpy()
+                    for l in self._monitored_layers
+                }
 
-        return {l: np.stack(vecs, axis=0) for l, vecs in collected.items()}
+        return extract_hidden_states_resumable(
+            texts=texts,
+            extract_one_fn=_extract_one,
+            layers=self._monitored_layers,
+            checkpoint_path=checkpoint_path,
+            checkpoint_every=checkpoint_every,
+        )
 
     def generate_stepwise(
         self,
@@ -197,6 +277,8 @@ class HuggingFaceCausalLM(BaseLLMBackend):
 
                 logits = out.logits[0, -1, :]
                 log_probs = torch.log_softmax(logits.float(), dim=-1)
+                probs = torch.exp(log_probs)
+                token_entropy = float(max(0.0, -(probs * log_probs).sum().item()))
                 next_token_id = int(torch.argmax(logits).item())
                 token_log_prob = float(log_probs[next_token_id].item())
 
@@ -231,6 +313,7 @@ class HuggingFaceCausalLM(BaseLLMBackend):
                     attention_over_generated=attn_over_gen,
                     log_prob=token_log_prob,
                     is_eos=is_eos,
+                    entropy=token_entropy,
                 )
 
                 if is_eos:

@@ -1,25 +1,43 @@
 # Experiment Matrix Configuration for INKER vs. INKER++ Evaluation
-# Defines E0-E6 controlled comparisons and ablation runs.
+# Defines wo_rag, DRAGIN, and E0-E6 controlled comparisons and ablation runs.
 
 global:
   random_seed: 42
   datasets:
-    - "2wikimultihopqa"
     - "hotpotqa"
+    - "2wikimultihopqa"
     - "nq"
     - "strategyqa"
   eval_examples_per_dataset: 500
   smoke_test_examples_per_dataset: 10
   metrics:
     - "exact_match"
+    - "exact_match_ci95"
     - "f1"
+    - "f1_ci95"
     - "accuracy"
+    - "accuracy_ci95"
     - "retrieval_calls_per_question"
     - "retrieval_frequency"
     - "latency_seconds"
     - "tokens_generated"
+    - "consumed_tokens"
 
 experiments:
+  wo_rag:
+    name: "Direct Generation (wo-RAG Baseline)"
+    description: "Zero-retrieval direct LLM generation baseline (Paper Table 2)."
+    base_config: "configs/original_inker.yaml"
+    overrides:
+      experiment.mode: "wo_rag"
+  DRAGIN:
+    name: "DRAGIN Dynamic RAG Baseline"
+    description: "Training-free entropy x attention RIND trigger + attention-only QFS query formulator (Paper Tables 2, 4, 6)."
+    base_config: "configs/original_inker.yaml"
+    overrides:
+      experiment.mode: "dragin"
+      retrieval.top_k: 3
+      retrieval.max_retrieval_calls: 5
   E0:
     name: "Standard RAG Baseline"
     description: "One-shot BM25 retrieval (top-k=3) prepended to the prompt."
@@ -28,34 +46,36 @@ experiments:
       experiment.mode: "standard_rag"
   E1:
     name: "Faithful Original INKER"
-    description: "Original IE-KRT + IE-KQF + BM25 continual generation."
+    description: "Original IE-KRT + IE-KQF + BM25 continual generation (top-k=3, max_calls=5)."
     base_config: "configs/original_inker.yaml"
     overrides:
       experiment.mode: "original_inker"
   E2:
     name: "INKER + Improved Confidence"
-    description: "E1 + multi-signal calibrated confidence (hidden PCA + token prob + optional consistency)."
+    description: "E1 + multi-signal calibrated confidence (same fixed theta=0.50, BM25 top-k=3, max_calls=5)."
     base_config: "configs/inker_plus.yaml"
     overrides:
       improvements.improved_confidence.enabled: true
       improvements.adaptive_threshold.enabled: false
-      improvements.adaptive_threshold.base_threshold: 0.40
+      improvements.adaptive_threshold.base_threshold: 0.50
       improvements.hybrid_retrieval.enabled: false
+      improvements.hybrid_retrieval.top_k: 3
       improvements.reasoning_state.enabled: false
       improvements.evidence_verification.enabled: false
   E3:
     name: "E2 + Adaptive Threshold"
-    description: "E2 + dynamic threshold conditioned on complexity, uncertainty, and retrieval cost."
+    description: "E2 + dynamic threshold conditioned on complexity, uncertainty, and retrieval cost (BM25 top-k=3)."
     base_config: "configs/inker_plus.yaml"
     overrides:
       improvements.improved_confidence.enabled: true
       improvements.adaptive_threshold.enabled: true
       improvements.hybrid_retrieval.enabled: false
+      improvements.hybrid_retrieval.top_k: 3
       improvements.reasoning_state.enabled: false
       improvements.evidence_verification.enabled: false
   E4:
     name: "E3 + Hybrid Retrieval"
-    description: "E3 + BM25 + dense vector retrieval with Reciprocal Rank Fusion."
+    description: "E3 + BM25 + dense vector retrieval with RRF + question-anchored cross-encoder reranking (top-k=4)."
     base_config: "configs/inker_plus.yaml"
     overrides:
       improvements.improved_confidence.enabled: true

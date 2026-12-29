@@ -26,6 +26,7 @@ class PipelineResult:
     trigger_events: list[dict[str, object]] = field(default_factory=list)
     latency_seconds: float = 0.0
     tokens_generated: int = 0
+    consumed_tokens: int = 0
 
 
 class StandardRAGPipeline:
@@ -59,6 +60,8 @@ class StandardRAGPipeline:
 
         raw = self.llm.generate_text(prompt, max_new_tokens=self.max_generation_tokens)
         latency = time.perf_counter() - t0
+        tokens_generated = self.llm.count_tokens(raw)
+        consumed_tokens = self.llm.count_tokens(prompt) + tokens_generated
         return PipelineResult(
             raw_generation=raw,
             prediction=extract_final_answer(raw),
@@ -66,7 +69,8 @@ class StandardRAGPipeline:
             retrieval_queries=[question],
             retrieved_docs=[doc_strings],
             latency_seconds=latency,
-            tokens_generated=len(raw.split()),
+            tokens_generated=tokens_generated,
+            consumed_tokens=consumed_tokens,
         )
 
 
@@ -86,6 +90,8 @@ class NoRAGPipeline:
         prompt = format_initial_qa_prompt(dataset_name, question)
         raw = self.llm.generate_text(prompt, max_new_tokens=self.max_generation_tokens)
         latency = time.perf_counter() - t0
+        tokens_generated = self.llm.count_tokens(raw)
+        consumed_tokens = self.llm.count_tokens(prompt) + tokens_generated
         return PipelineResult(
             raw_generation=raw,
             prediction=extract_final_answer(raw),
@@ -93,5 +99,6 @@ class NoRAGPipeline:
             retrieval_queries=[],
             retrieved_docs=[],
             latency_seconds=latency,
-            tokens_generated=len(raw.split()),
+            tokens_generated=tokens_generated,
+            consumed_tokens=consumed_tokens,
         )

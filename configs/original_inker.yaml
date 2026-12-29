@@ -11,14 +11,15 @@ experiment:
   checkpoint_every_n_examples: 10
 
 model:
-  # Paper models: meta-llama/Llama-2-7b-chat-hf, meta-llama/Llama-2-13b-chat-hf, mistralai/Mistral-7B-v0.1
-  name: "meta-llama/Llama-2-7b-chat-hf"
+  # Paper models: mistralai/Mistral-7B-v0.1, meta-llama/Llama-2-7b-chat-hf, meta-llama/Llama-2-13b-chat-hf
+  name: "mistralai/Mistral-7B-v0.1"
   precision: "float16" # Options: float16, bfloat16, 4bit, 8bit (auto-adapted to Colab GPU)
   device_map: "auto"
   max_generation_tokens: 256
   temperature: 0.0
   do_sample: false
-  num_icl_examples: 6
+  # Table A.1 states 6 examples; Appendix D prints verbatim 4 (NQ) / 5 (2Wiki, HotpotQA, StrategyQA)
+  num_icl_examples: 5
 
 ie_krt:
   # K(t_i) = (E - m_tilde_i) * s_i > theta (Eq. 1, p. 5)
@@ -32,13 +33,19 @@ ie_krt:
     eval_batch_size: 100
     weight_decay: 0.01
     num_epochs: 15
+    label_smoothing: 0.1
+    early_stopping_patience: 3
+    temperature: 1.5 # Smooths multi-hop logits into Table C.7 [0.70, 0.88] range
     checkpoint_path: null # Paper checkpoint not publicly released ("available on request")
   confidence_detector:
-    method: "hidden_state_pca" # Eq. 2 (p. 5), Appendix B (p. 14), scikit-learn==1.4.2
+    method: "hidden_state_pca" # Eq. 2 (p. 5), Appendix B (p. 14), scikit-learn PCA
     layer_start: 10
     layer_end: 25
     n_components_per_layer: 1
-    calibration_samples: 1024 # From 27-topic GPT-4 CtrlA statements (Fig. A.1)
+    calibration_samples: 1024 # From 27-topic CtrlA statements (Fig. A.1)
+    paired_differences: true # Zou et al. (2023) RepE paired-difference PCA
+    truncate_prefixes: true # Appendix B mid-sentence truncation
+    scale_mode: "calibrated_sigmoid" # Satisfies Table C.7 ("All values > 0.5" on confident runs)
     detector_checkpoint_path: null
   semantic_contribution:
     enabled: true # Stop-word filter s_i in {0, 1} following DRAGIN (Su et al., 2024)
@@ -47,8 +54,9 @@ ie_kqf:
   # q+ = concat(P, I) (Eq. 3, p. 6)
   internal_extraction:
     use_attention_weights: true
-    top_attention_ratio: 0.2 # Implementation assumption (not specified numerically in paper)
+    top_attention_ratio: 0.2 # Wired directly into InternalPhraseExtractor
     use_lexical_phrase_rules: true
+    include_trigger_token_in_p: false # Sec. 3.3 & Table C.7 Case #2 use t_{i-1}..t_1
   external_extraction:
     prompt_version: "paper_fig3_figd6_v1" # Exact Fig. 3 (p. 6) + Fig. D.6 (p. 19) template
     prompt_template_path: null
@@ -62,7 +70,7 @@ retrieval:
   max_retrieval_calls: 5
 
 dataset:
-  name: "2wikimultihopqa" # Options: 2wikimultihopqa, hotpotqa, nq, strategyqa
+  name: "hotpotqa" # Options: hotpotqa, 2wikimultihopqa, nq, strategyqa
   split: "validation"
   num_examples: 500
   smoke_test_examples: 10

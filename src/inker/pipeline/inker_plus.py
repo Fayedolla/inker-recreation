@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 from inker.controller.adaptive_threshold import INKERPlusTrigger
 from inker.data.prompts import (
+    format_external_knowledge_prompt,
     format_initial_qa_prompt,
     format_inker_plus_grounded_prompt,
 )
@@ -40,6 +41,7 @@ class INKERPlusPipelineOptions:
     max_retrieval_calls: int = 5
     use_reasoning_state: bool = True
     use_evidence_verification: bool = True
+    include_trigger_token_in_p: bool = False
 
 
 class INKERPlusPipeline:
@@ -76,6 +78,7 @@ class INKERPlusPipeline:
         current_prompt = format_initial_qa_prompt(dataset_name, question)
         accumulated_text = ""
         accumulated_tokens: list[str] = []
+        last_accepted_tokens: list[str] = []
         raw_hidden_history: list[float] = []
         log_prob_history: list[float] = []
         confidence_history: list[float] = []
@@ -88,9 +91,11 @@ class INKERPlusPipeline:
         accumulated_evidence_docs: list[str] = []
         trigger_events: list[dict[str, object]] = []
         total_tokens_generated = 0
+        total_consumed_tokens = 0
 
         while total_tokens_generated < self.options.max_generation_tokens:
             remaining_budget = self.options.max_generation_tokens - total_tokens_generated
+            total_consumed_tokens += self.llm.count_tokens(current_prompt)
             segment_tokens: list[str] = []
             segment_text = ""
             triggered_this_round = False
@@ -106,6 +111,7 @@ class INKERPlusPipeline:
                     break
 
                 total_tokens_generated += 1
+                total_consumed_tokens += 1
                 decision, conf_breakdown, thresh_state = self.trigger.evaluate_token(
                     token_text=step.token_text,
                     token_index=len(accumulated_tokens) + step_idx,
@@ -124,14 +130,28 @@ class INKERPlusPipeline:
 
                     prev_tokens = list(segment_tokens)
                     prev_attns = list(step.attention_over_generated)
-                    if len(prev_attns) != len(prev_tokens):
+                    if not prev_tokens and last_accepted_tokens:
+                        # Round 2+ step 0 fallback: retain prior round's accepted tokens so P is not empty
+                        prev_tokens = list(last_accepted_tokens)
                         prev_attns = [1.0] * len(prev_tokens)
+                    elif len(prev_attns) != len(prev_tokens):
+                        prev_attns = [1.0] * len(prev_tokens)
+
+                    if self.options.include_trigger_token_in_p and step.token_text.strip():
+                        prev_tokens.append(step.token_text)
+                        prev_attns.append(max(prev_attns) if prev_attns else 1.0)
 
                     formulated = self.formulator.formulate(
                         original_query=question,
                         generated_tokens=prev_tokens,
                         attention_weights=prev_attns,
                     )
+                    if formulated.external_info and not getattr(
+                        self.formulator.external_extractor, "last_call_was_cached", False
+                    ):
+                        total_consumed_tokens += self.llm.count_tokens(
+                            format_external_knowledge_prompt(question)
+                        ) + self.llm.count_tokens(formulated.external_info)
 
                     # Improvement 4: Multi-hop reasoning state tracking & query enrichment
                     query_to_run = formulated.query
@@ -142,6 +162,9 @@ class INKERPlusPipeline:
                             external_info=formulated.external_info,
                         )
                         query_to_run = self.state_tracker.augment_query(reasoning_state, formulated.query)
+
+                    # Log primary query chronologically BEFORE any verification follow-up query
+                    retrieval_queries.append(query_to_run)
 
                     # Use question-anchored reranking when HybridRetriever is active
                     if hasattr(self.retriever, "reranker"):
@@ -209,7 +232,6 @@ class INKERPlusPipeline:
                     if reasoning_state is not None:
                         self.state_tracker.update_from_evidence(reasoning_state, doc_strings)
 
-                    retrieval_queries.append(query_to_run)
                     internal_phrases_log.append(formulated.internal_phrases)
                     external_info_log.append(formulated.external_info)
                     retrieved_docs_log.append(doc_strings)
@@ -230,8 +252,9 @@ class INKERPlusPipeline:
                         }
                     )
 
-                    # Reset ungrounded pre-retrieval prefix so the model generates a clean,
-                    # evidence-grounded answer using all accumulated multi-hop documents.
+                    # Preserve prior accepted tokens for Round 2+ step-0 fallback, then reset ungrounded prefix
+                    if segment_tokens:
+                        last_accepted_tokens = list(segment_tokens)
                     accumulated_text = ""
                     accumulated_tokens = []
                     current_prompt = format_inker_plus_grounded_prompt(
@@ -266,4 +289,5 @@ class INKERPlusPipeline:
             trigger_events=trigger_events,
             latency_seconds=latency,
             tokens_generated=total_tokens_generated,
+            consumed_tokens=total_consumed_tokens,
         )

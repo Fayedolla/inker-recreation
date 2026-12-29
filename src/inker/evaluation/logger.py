@@ -37,6 +37,7 @@ class ExampleLogRecord:
     retrieved_docs: list[list[str]] = field(default_factory=list)
     latency_seconds: float = 0.0
     tokens_generated: int = 0
+    consumed_tokens: int = 0
     extra: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -57,6 +58,7 @@ class ExampleLogRecord:
         retrieved_docs: list[list[str]] | None = None,
         latency_seconds: float = 0.0,
         tokens_generated: int = 0,
+        consumed_tokens: int = 0,
         extra: dict[str, Any] | None = None,
     ) -> ExampleLogRecord:
         prediction = extract_final_answer(raw_generation)
@@ -77,6 +79,7 @@ class ExampleLogRecord:
             retrieved_docs=list(retrieved_docs or []),
             latency_seconds=latency_seconds,
             tokens_generated=tokens_generated,
+            consumed_tokens=consumed_tokens,
             extra=dict(extra or {}),
         )
 

@@ -26,7 +26,7 @@ This repository is organized into two clearly separated tracks to preserve resea
 ## Repository Structure
 
 - `configs/` — YAML configurations for original INKER, INKER++, and experiment matrices.
-- `docs/` — Paper analysis, architecture design, implementation notes, experiment protocol, and reference PDF (`docs/references/inker_paper.pdf`).
+- `docs/` — Paper analysis, architecture design, implementation notes, experiment protocol, and reference PDF ([1-s2.0-S0306457325004753-main.pdf](docs/references/1-s2.0-S0306457325004753-main.pdf)).
 - `notebooks/` — Ordered Colab-ready notebooks (`00` through `06`) that import reusable logic from `src/inker/`.
 - `src/inker/` — Modular Python package (`models`, `retrieval`, `controller`, `formulation`, `reasoning`, `pipeline`, `evaluation`).
 - `tests/` — Unit tests for core components (CPU-safe).
@@ -36,6 +36,7 @@ This repository is organized into two clearly separated tracks to preserve resea
 
 ## Current Status
 
-- **Phases 0–5 Complete**:
-  - Full paper analysis, modular `src/inker/` implementation (`E0`–`E6`), 18/18 CPU-only unit tests passing, and end-to-end Google Colab A100-40GB (`float16`) evaluation & ablation suite completed.
-  - See [docs/research_report.md](docs/research_report.md) for verified `E0`–`E6` benchmark tables, ablation studies, paired $t$-tests, and documented reproduction limitations.
+- **Full Paper-Fidelity Remediation & Track A + Track B Complete**:
+  - Faithful Original INKER (`E1`), `wo-RAG`, Standard RAG (`E0`), `DRAGIN` baseline (Tables 2/4/6), Paper Tables C.4/C.5 ablations (`P-only`, `I-only`, `In-only`), and INKER++ (`E2`–`E6`) implemented in `src/inker/`.
+  - **31/31 CPU-only unit tests passing** (including crash-resumable `Eva` training & chunked PCA extraction checkpoints, RepE paired-difference PCA, Table C.7 `calibrated_sigmoid`, digit-safe subword stop-words, 95% CIs, and dual EM/F1 paired $t$-tests).
+  - Pre-remediation `HotpotQA eval_500` ($n = 500$) results and root-cause audit documented in [docs/research_report.md](docs/research_report.md); notebooks `02`–`06` are ready for post-remediation `eval_500` runs on Google Colab A100 (`HotpotQA` & `2WikiMultihopQA`).

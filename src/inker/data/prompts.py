@@ -4,6 +4,11 @@ Sources:
 - Fig. 3 (p. 6) & Fig. D.6 (p. 19): External knowledge query formulation prompt (IE-KQF, Eq. 4).
 - Fig. 4 (p. 7): Truncation point continual generation template.
 - Figs. D.2-D.5 (p. 17-19): Dataset-specific few-shot QA examples.
+
+Paper discrepancy note:
+- Table A.1 (p. 13) lists `#Examples = 6` across all four datasets, whereas Appendix D
+  prints 4 (NQ, Fig. D.2), 5 (2WikiMultihopQA, Fig. D.3), 5 (HotpotQA, Fig. D.4), and
+  5 (StrategyQA, Fig. D.5) verbatim examples. We transcribe Appendix D verbatim.
 """
 
 from __future__ import annotations
@@ -34,13 +39,13 @@ Please follow the example to output:
 Query:{question}
 Information:"""
 
-# Exact Fig. 4 (p. 7) template + DRAGIN base-model Answer continuation cue (p. 8)
+# Exact Fig. 4 (p. 7) template + clean base-model Answer: cue (no prefix duplication)
 TRUNCATION_POINT_ANSWER_TEMPLATE = """{examples}
 Question: {question}
 Context:{prefix}
 {retrieved_docs}
 Answer in the same format as before.
-Answer:{answer_prefix}"""
+Answer:"""
 
 DATASET_FEW_SHOT_EXAMPLES: dict[str, str] = {
     # Fig. D.2 (p. 17)
@@ -174,13 +179,11 @@ def format_truncation_continuation_prompt(
     """Format the continual generation prompt after truncation and retrieval (Fig. 4)."""
     examples = get_dataset_examples(dataset_name)
     docs_block = "\n".join(f"[{idx + 1}] {doc}" for idx, doc in enumerate(retrieved_docs))
-    answer_prefix = f" {prefix.strip()}" if prefix.strip() else ""
     return TRUNCATION_POINT_ANSWER_TEMPLATE.format(
         examples=examples,
         question=question,
         prefix=prefix,
         retrieved_docs=docs_block,
-        answer_prefix=answer_prefix,
     )
 
 

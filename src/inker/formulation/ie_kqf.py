@@ -162,12 +162,15 @@ class ExternalKnowledgeExtractor:
         self.generate_fn = generate_fn
         self.cache_by_query = cache_by_query
         self._cache: dict[str, str] = {}
+        self.last_call_was_cached: bool = False
 
     def extract(self, original_query: str) -> str:
         """Prompt the LLM using the exact Fig. 3 + Fig. D.6 template to obtain I."""
         if self.cache_by_query and original_query in self._cache:
+            self.last_call_was_cached = True
             return self._cache[original_query]
 
+        self.last_call_was_cached = False
         prompt = format_external_knowledge_prompt(original_query)
         raw_output = self.generate_fn(prompt).strip()
         # Keep only the generated Information block (stop if LLM starts another "Question:")
@@ -178,17 +181,27 @@ class ExternalKnowledgeExtractor:
 
 
 class IEKQFQueryFormulator:
-    """Faithful Original INKER Query Formulator: q+ = concat(P, I) (Eq. 3)."""
+    """Faithful Original INKER Query Formulator: q+ = concat(P, I) (Eq. 3).
+
+    Supports Paper Table C.4 ablations via `query_mode`:
+    - `both`: full IE-KQF `concat(P, I)` (default)
+    - `p_only`: internal phrases P only (skips external LLM call)
+    - `i_only`: external query knowledge I only
+    """
 
     def __init__(
         self,
         internal_extractor: InternalPhraseExtractor,
         external_extractor: ExternalKnowledgeExtractor,
         separator: str = ". ",
+        query_mode: str = "both",
     ) -> None:
+        if query_mode not in {"both", "p_only", "i_only"}:
+            raise ValueError(f"Unsupported query_mode: {query_mode}. Expected 'both', 'p_only', or 'i_only'.")
         self.internal_extractor = internal_extractor
         self.external_extractor = external_extractor
         self.separator = separator
+        self.query_mode = query_mode
 
     def formulate(
         self,
@@ -196,11 +209,19 @@ class IEKQFQueryFormulator:
         generated_tokens: Sequence[str],
         attention_weights: Sequence[float],
     ) -> FormulatedQuery:
-        phrases, high_attn_tokens = self.internal_extractor.extract(
-            generated_tokens=generated_tokens,
-            attention_weights=attention_weights,
-        )
-        external_info = self.external_extractor.extract(original_query)
+        if self.query_mode in {"both", "p_only"}:
+            phrases, high_attn_tokens = self.internal_extractor.extract(
+                generated_tokens=generated_tokens,
+                attention_weights=attention_weights,
+            )
+        else:
+            phrases, high_attn_tokens = ([], [])
+
+        if self.query_mode in {"both", "i_only"}:
+            external_info = self.external_extractor.extract(original_query)
+        else:
+            self.external_extractor.last_call_was_cached = True
+            external_info = ""
 
         p_text = ", ".join(phrases)
         if p_text and external_info:

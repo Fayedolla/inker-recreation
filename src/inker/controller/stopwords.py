@@ -33,13 +33,55 @@ ENGLISH_STOPWORDS: frozenset[str] = frozenset(
 
 _PUNCT_TABLE = str.maketrans("", "", string.punctuation)
 
+# Contraction fragments produced by SentencePiece / BPE tokenizers (e.g. "'t", "n't", "'s")
+SUBWORD_CONTRACTION_FRAGMENTS: frozenset[str] = frozenset(
+    {"nt", "re", "ve", "ll", "d", "m", "s", "t"}
+)
+
+# Common English inflectional/derivational suffix fragments when emitted mid-word
+SUBWORD_SUFFIX_FRAGMENTS: frozenset[str] = frozenset(
+    {
+        "ing", "ed", "ly", "es", "er", "est", "tion", "sion", "ment",
+        "ness", "ity", "al", "ic", "ous", "ive", "ful", "less",
+    }
+)
+
 
 def is_stopword_token(token_text: str, stopwords: frozenset[str] = ENGLISH_STOPWORDS) -> bool:
-    """Return True if a decoded token has no semantic content (whitespace, punctuation, stopword)."""
-    cleaned = token_text.strip().lower().translate(_PUNCT_TABLE)
+    """Return True if a decoded token has no semantic content (whitespace, punctuation, stopword, or fragment).
+
+    Note: Pure digits (e.g., Mistral-7B's single-digit tokens '1', '9' inside years like 1991)
+    and capitalized standalone words (e.g., ' Ed') are preserved as content tokens (s_i = 1.0).
+    """
+    if not token_text:
+        return True
+
+    stripped = token_text.strip()
+    cleaned = stripped.lower().translate(_PUNCT_TABLE)
     if not cleaned:
         return True
-    return cleaned in stopwords
+
+    # Never filter digits (SentencePiece splits years like "1991" into [" 1", "9", "9", "1"])
+    if cleaned.isdigit():
+        return False
+
+    if cleaned in stopwords:
+        return True
+
+    starts_new_word = token_text[0] in (" ", "\u2581", "\u0120", "\n", "\t")
+    has_apostrophe = "'" in stripped or "\u2019" in stripped
+    is_capitalized_word = starts_new_word and stripped[:1].isupper()
+
+    # Contraction fragments like "'t", "n't", "'s", "'re", "'ve", "'ll", "'d", "'m"
+    if cleaned in SUBWORD_CONTRACTION_FRAGMENTS and (has_apostrophe or not is_capitalized_word):
+        return True
+
+    # Mid-word lowercase subword suffixes (e.g. "ing", "ed", "ly", "tion") or single lowercase letters
+    if not starts_new_word and stripped.islower():
+        if cleaned in SUBWORD_SUFFIX_FRAGMENTS or (len(cleaned) == 1 and cleaned.isalpha()):
+            return True
+
+    return False
 
 
 def semantic_contribution_indicator(

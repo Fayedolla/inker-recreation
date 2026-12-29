@@ -48,6 +48,9 @@ class MultiSignalConfidenceEstimator:
         if (alpha_hidden + beta_prob + (gamma_consistency if use_self_consistency else 0.0)) <= 0:
             raise ValueError("At least one active confidence weight must be positive.")
 
+        if prob_calibration not in {"sequence", "temperature"}:
+            raise ValueError(f"Unsupported prob_calibration mode: {prob_calibration}")
+
         self.pca_detector = pca_detector
         self.alpha_hidden = float(alpha_hidden)
         self.beta_prob = float(beta_prob)
@@ -63,9 +66,11 @@ class MultiSignalConfidenceEstimator:
     ) -> float:
         """Convert token log-probability into calibrated [0, 1] confidence.
 
-        In `sequence` mode (default), min-max normalizes log_prob across the generated
-        sequence so C_prob shares the same [0, 1] dynamic range as C_hidden (preventing
-        greedy-decoding overconfidence from suppressing retrieval).
+        Modes:
+        - `temperature`: temperature-scaled probability `exp(log_prob / prob_temperature)`,
+          preventing confident tokens (e.g., 95% prob) from collapsing to 0.0 when all
+          preceding tokens were 99% probable.
+        - `sequence`: min-max normalizes log_prob across the generated sequence.
         """
         lp = float(log_prob)
         if log_prob_history is not None:

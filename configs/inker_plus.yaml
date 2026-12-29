@@ -11,13 +11,25 @@ experiment:
   checkpoint_every_n_examples: 10
 
 model:
-  name: "meta-llama/Llama-2-7b-chat-hf"
+  # Paper models: mistralai/Mistral-7B-v0.1, meta-llama/Llama-2-7b-chat-hf, meta-llama/Llama-2-13b-chat-hf
+  name: "mistralai/Mistral-7B-v0.1"
   precision: "float16"
   device_map: "auto"
   max_generation_tokens: 256
   temperature: 0.0
   do_sample: false
-  num_icl_examples: 6
+  num_icl_examples: 5
+
+ie_krt:
+  eva:
+    temperature: 1.5 # Identical calibrated T5 Eva shared across 03, 04, and 06
+  confidence_detector:
+    scale_mode: "calibrated_sigmoid"
+
+ie_kqf:
+  internal_extraction:
+    top_attention_ratio: 0.2 # Matches original_inker.yaml identically
+    include_trigger_token_in_p: false
 
 improvements:
   # Improvement 1: Multi-signal calibrated confidence
@@ -28,13 +40,14 @@ improvements:
     beta_prob: 0.35
     gamma_consistency: 0.15
     use_self_consistency: false # Optional due to compute cost
-    normalization: "minmax_calibrated"
+    prob_calibration: "temperature" # Temperature-calibrated token probability (avoids forcing 95%-prob tokens to 0.0)
+    prob_temperature: 1.5
 
-  # Improvement 2: Adaptive retrieval threshold
+  # Improvement 2: Adaptive retrieval threshold (aligned to calibrated T5 Eva E in [0.70, 0.88])
   adaptive_threshold:
     enabled: true
     mode: "adaptive" # Options: fixed_original, fixed_tuned, adaptive
-    base_threshold: 0.26
+    base_threshold: 0.42
     complexity_weight: 0.25
     uncertainty_weight: 0.20
     retrieval_cost_penalty: 0.20
@@ -71,10 +84,11 @@ improvements:
     min_cross_encoder_score: 0.5
 
 retrieval:
-  max_retrieval_calls: 2
+  # Unified cap matching E1 (max_retrieval_calls=5) so E3's cost penalty controls multi-step calls naturally
+  max_retrieval_calls: 5
 
 dataset:
-  name: "2wikimultihopqa"
+  name: "hotpotqa" # Options: hotpotqa, 2wikimultihopqa, nq, strategyqa
   split: "validation"
   num_examples: 500
   smoke_test_examples: 10
