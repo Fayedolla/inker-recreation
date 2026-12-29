@@ -35,7 +35,7 @@ ie_krt:
     num_epochs: 15
     label_smoothing: 0.1
     early_stopping_patience: 3
-    temperature: 1.5 # Smooths multi-hop logits into Table C.7 [0.70, 0.88] range
+    temperature: 2.0 # Calibrates trained t5-large multi-hop logits into Table C.7 [0.75, 0.86] range
     checkpoint_path: null # Paper checkpoint not publicly released ("available on request")
   confidence_detector:
     method: "hidden_state_pca" # Eq. 2 (p. 5), Appendix B (p. 14), scikit-learn PCA

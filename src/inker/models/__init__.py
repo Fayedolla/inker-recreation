@@ -5,6 +5,7 @@ from inker.models.llm import (
     HuggingFaceCausalLM,
     TokenStep,
     extract_hidden_states_resumable,
+    should_stop_generation,
 )
 
 __all__ = [
@@ -12,4 +13,5 @@ __all__ = [
     "HuggingFaceCausalLM",
     "TokenStep",
     "extract_hidden_states_resumable",
+    "should_stop_generation",
 ]

@@ -100,12 +100,35 @@ def test_pca_paired_diff_and_table_c7_calibrated_sigmoid(tmp_path: Path) -> None
     unc_raw = det.raw_token_score({10: np.array([-2.8, 3.0, -4.0, 1.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32)})
     assert det.scale_score(conf_seq + [unc_raw]) < 0.30
 
-    # Save/load roundtrip preserves calib_mean, calib_std, default_scale_mode
+    # Save/load roundtrip preserves calib_mean, calib_std, default_scale_mode, and QA calibration
     saved = det.save(tmp_path / "pca_v3")
     reloaded = PCAConfidenceDetector.load(saved)
     assert reloaded.calib_mean == pytest.approx(det.calib_mean)
     assert reloaded.calib_std == pytest.approx(det.calib_std)
     assert reloaded.default_scale_mode == "calibrated_sigmoid"
+    assert reloaded.qa_calibrated is False
+
+    # Simulate real Mistral-7B QA-prompt shift (easy raw ≈ -1.22, hard raw ≈ -1.68)
+    easy_qa_raw = [-1.65, -1.25, -1.15, -0.95, -0.56, -1.29, -1.10, -0.80]
+    hard_qa_raw = [-1.85, -1.78, -1.68, -1.62, -1.58, -1.45, -1.10]
+    reloaded.calibrate_from_raw_scores(easy_qa_raw, hard_qa_raw)
+    assert reloaded.qa_calibrated is True
+    assert reloaded.scale_score([-1.15]) > 0.65  # Easy confident token > 0.5 (Table C.7)
+    assert reloaded.scale_score([-1.82]) < 0.30  # Hard uncertain token < 0.30 (triggers E1)
+    saved_qa = reloaded.save(tmp_path / "pca_v3_qa")
+    reloaded_qa = PCAConfidenceDetector.load(saved_qa)
+    assert reloaded_qa.qa_calibrated is True
+    assert reloaded_qa.calib_mean == pytest.approx(reloaded.calib_mean)
+
+
+def test_generate_text_live_stop_criteria_helper() -> None:
+    from inker.models import should_stop_generation
+
+    assert should_stop_generation("Paris is the capital of France. So the answer is Paris.") is True
+    assert should_stop_generation("Step 1 background.\nQuestion: next question") is True
+    assert should_stop_generation("Step 1 background.\nQuery: next query", stop_strings=("\nQuestion:", "\nQuery:")) is True
+    assert should_stop_generation("Paris is the capital of France.") is False
+    assert should_stop_generation("So the answer is Max", stop_on_answer=True) is False  # waits for . or newline
 
 
 def test_subword_stopword_contraction_and_digit_preservation() -> None:
@@ -347,8 +370,8 @@ def test_configs_fairness_alignment() -> None:
     orig = load_yaml_config(REPO_ROOT / "configs/original_inker.yaml")
     plus = load_yaml_config(REPO_ROOT / "configs/inker_plus.yaml")
 
-    assert orig["ie_krt"]["eva"]["temperature"] == 1.5
-    assert plus["ie_krt"]["eva"]["temperature"] == 1.5
+    assert orig["ie_krt"]["eva"]["temperature"] == 2.0
+    assert plus["ie_krt"]["eva"]["temperature"] == 2.0
     assert orig["ie_kqf"]["internal_extraction"]["top_attention_ratio"] == 0.2
     assert plus["ie_kqf"]["internal_extraction"]["top_attention_ratio"] == 0.2
     assert "normalization" not in plus["improvements"]["improved_confidence"]

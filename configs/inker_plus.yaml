@@ -22,7 +22,7 @@ model:
 
 ie_krt:
   eva:
-    temperature: 1.5 # Identical calibrated T5 Eva shared across 03, 04, and 06
+    temperature: 2.0 # Identical calibrated T5 Eva shared across 03, 04, and 06
   confidence_detector:
     scale_mode: "calibrated_sigmoid"
 

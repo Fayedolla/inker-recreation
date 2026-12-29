@@ -153,6 +153,7 @@ class PCAConfidenceDetector:
     calib_mean: float | None = None
     calib_std: float | None = None
     default_scale_mode: str = "calibrated_sigmoid"
+    qa_calibrated: bool = False
 
     @property
     def is_fitted(self) -> bool:
@@ -252,6 +253,45 @@ class PCAConfidenceDetector:
         # Half-std scale maps typical confident states (~+1 std) to sigmoid(+2) ≈ 0.88,
         # midpoint to 0.50, and moderately uncertain tokens (~-0.5 std) to ~0.27 (Table C.7).
         self.calib_std = float(max(raw_std * 0.5, 1e-6))
+        self.qa_calibrated = False
+        return self
+
+    def calibrate_from_raw_scores(
+        self,
+        confident_raw_scores: Sequence[float],
+        uncertain_raw_scores: Sequence[float] | None = None,
+    ) -> PCAConfidenceDetector:
+        """Align `(calib_mean, calib_std)` to in-domain few-shot QA raw projection scores.
+
+        Eliminates constant prompt-length shift between short calibration statements and
+        long few-shot QA prompts while preserving the RepE paired-difference direction v_{c,l}.
+        """
+        conf_arr = np.asarray(list(confident_raw_scores), dtype=np.float64)
+        if conf_arr.size == 0:
+            raise ValueError("confident_raw_scores must not be empty.")
+
+        if uncertain_raw_scores:
+            unc_arr = np.asarray(list(uncertain_raw_scores), dtype=np.float64)
+            all_arr = np.concatenate([conf_arr, unc_arr])
+            med_conf = float(np.median(conf_arr))
+            med_unc = float(np.median(unc_arr))
+            if med_conf > med_unc:
+                mu = 0.5 * (med_conf + med_unc)
+                gap = med_conf - med_unc
+            else:
+                mu = float(np.percentile(all_arr, 40.0))
+                gap = 0.0
+            sigma = max(float(np.std(all_arr)) * 0.60, gap * 0.60, 0.15)
+        else:
+            all_arr = conf_arr
+            mu = float(np.percentile(all_arr, 30.0))
+            sigma = max(float(np.std(all_arr)) * 0.60, 0.15)
+
+        self.calib_min = float(np.min(all_arr))
+        self.calib_max = float(np.max(all_arr))
+        self.calib_mean = float(mu)
+        self.calib_std = float(sigma)
+        self.qa_calibrated = True
         return self
 
     def raw_token_score(self, hidden_states_by_layer: Mapping[int, np.ndarray]) -> float:
@@ -339,6 +379,7 @@ class PCAConfidenceDetector:
             "calib_mean": self.calib_mean,
             "calib_std": self.calib_std,
             "default_scale_mode": self.default_scale_mode,
+            "qa_calibrated": self.qa_calibrated,
         }
         with (out_dir / "pca_meta.json").open("w", encoding="utf-8") as handle:
             json.dump(meta, handle, indent=2)
@@ -364,4 +405,5 @@ class PCAConfidenceDetector:
             calib_mean=meta.get("calib_mean"),
             calib_std=meta.get("calib_std"),
             default_scale_mode=str(meta.get("default_scale_mode", "calibrated_sigmoid")),
+            qa_calibrated=bool(meta.get("qa_calibrated", False)),
         )

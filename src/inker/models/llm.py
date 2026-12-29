@@ -10,6 +10,7 @@ Supports:
 from __future__ import annotations
 
 import os
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,6 +20,21 @@ import numpy as np
 
 from inker.controller.confidence import resolve_layer_indices
 from inker.env import is_running_in_colab
+
+_ANSWER_COMPLETE_STOP_RE = re.compile(r"so the answer is\s+.+?(?:\.|\n)", flags=re.IGNORECASE)
+
+
+def should_stop_generation(
+    generated_text: str,
+    stop_strings: Sequence[str] = ("\nQuestion:",),
+    stop_on_answer: bool = True,
+) -> bool:
+    """Return True as soon as a stop marker or completed 'So the answer is ...' line appears."""
+    if any(stop in generated_text for stop in stop_strings):
+        return True
+    if stop_on_answer and _ANSWER_COMPLETE_STOP_RE.search(generated_text):
+        return True
+    return False
 
 
 def extract_hidden_states_resumable(
@@ -328,14 +344,33 @@ class HuggingFaceCausalLM(BaseLLMBackend):
         self,
         prompt: str,
         max_new_tokens: int = 128,
-        stop_strings: Sequence[str] = ("\nQuestion:",),
+        stop_strings: Sequence[str] = ("\nQuestion:", "\nQuery:"),
+        stop_on_answer: bool = True,
     ) -> str:
-        """Plain greedy completion without hidden-state/attention overhead."""
+        """Plain greedy completion with live StoppingCriteria so base LLMs stop immediately."""
         import torch
+        from transformers import StoppingCriteria, StoppingCriteriaList
 
         device = next(self.model.parameters()).device
         encoded = self.tokenizer(prompt, return_tensors="pt").to(device)
         prompt_len = int(encoded["input_ids"].shape[1])
+
+        tokenizer = self.tokenizer
+        stops = tuple(stop_strings)
+
+        class _TextStopCriteria(StoppingCriteria):
+            def __call__(self, input_ids: torch.LongTensor, scores: torch.FloatTensor, **kwargs: object) -> bool:
+                # Decode only the recent suffix of newly generated tokens (O(1) per token)
+                gen_slice = input_ids[0, prompt_len:]
+                if gen_slice.numel() == 0:
+                    return False
+                tail = gen_slice[-64:]
+                decoded_tail = tokenizer.decode(tail, skip_special_tokens=True)
+                return should_stop_generation(
+                    decoded_tail,
+                    stop_strings=stops,
+                    stop_on_answer=stop_on_answer,
+                )
 
         with torch.no_grad():
             output_ids = self.model.generate(
@@ -343,11 +378,12 @@ class HuggingFaceCausalLM(BaseLLMBackend):
                 max_new_tokens=max_new_tokens,
                 do_sample=False,
                 pad_token_id=self.tokenizer.pad_token_id,
+                stopping_criteria=StoppingCriteriaList([_TextStopCriteria()]),
             )
 
         gen_ids = output_ids[0, prompt_len:]
         text = self.tokenizer.decode(gen_ids, skip_special_tokens=True)
-        for stop in stop_strings:
+        for stop in stops:
             if stop in text:
                 text = text.split(stop, 1)[0]
         return text.strip()
